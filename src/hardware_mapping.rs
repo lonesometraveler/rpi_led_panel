@@ -1,10 +1,10 @@
 use crate::error::InvalidVariantError;
-
+use serde::Deserialize;
 use std::{error::Error, ops::BitOr, str::FromStr};
 
 use crate::gpio_bits;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 pub(crate) struct ColorBits {
     pub(crate) r1: u32,
     pub(crate) g1: u32,
@@ -43,7 +43,7 @@ impl ColorBits {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 pub(crate) struct Panels {
     pub(crate) color_bits: [ColorBits; 6],
 }
@@ -75,7 +75,7 @@ impl Panels {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 pub struct HardwareMapping {
     pub(crate) output_enable: u32,
     pub(crate) clock: u32,

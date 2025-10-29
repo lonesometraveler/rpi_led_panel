@@ -1,4 +1,5 @@
 use argh::FromArgs;
+use serde::Deserialize;
 
 use crate::{
     HardwareMapping, PiChip, canvas::LedSequence, init_sequence::PanelType,
@@ -16,23 +17,30 @@ pub(crate) const SUB_PANELS: usize = 2;
 pub(crate) const K_BIT_PLANES: usize = 11;
 
 /// Configuration for an RGB matrix panel controller.
-#[derive(FromArgs, Debug, PartialEq, Eq, Hash)]
+#[derive(FromArgs, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(default)]
 pub struct RGBMatrixConfig {
     /// the display wiring e.g. "Regular", "AdafruitHat", "AdafruitHatPwm", etc. Default: "Regular"
     #[argh(option, default = "HardwareMapping::regular()")]
     pub hardware_mapping: HardwareMapping,
+
     /// the number of display rows. Default: 64
     #[argh(option, default = "64")]
     pub rows: usize,
+
     /// the number of display columns. Default: 64
     #[argh(option, default = "64")]
     pub cols: usize,
+
     /// the display refresh rate. Default: 120
     #[argh(option, default = "120")]
     pub refresh_rate: usize,
+
     /// the Raspberry Pi chip model e.g. "BCM2711", Default: automatic
     #[argh(option)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub pi_chip: Option<PiChip>,
+
     /// the LEDs can only be switched on or off, so the shaded brightness perception is achieved via PWM
     /// (Pulse Width Modulation). In order to get a good 8 bit per color resolution (24 bit RGB), the 11 bits
     /// default per color are good because our eyes are actually perceiving brightness logarithmically, so we
@@ -43,11 +51,13 @@ pub struct RGBMatrixConfig {
     /// slightly less CPU and result in a higher refresh rate. Default: 11
     #[argh(option, default = "11")]
     pub pwm_bits: usize,
+
     /// base time-unit for the on-time in the lowest significant bit in nanoseconds. Lower values will allow
     /// higher frame rate, but will also negatively impact quality in some panels. Good values for full-color
     /// display (pwm_bits=11) are somewhere between 100 and 300. Default: 130
     #[argh(option, default = "130")]
     pub pwm_lsb_nanoseconds: u32,
+
     /// the Raspberry Pi starting with Pi2 are putting out data too fast for almost all LED panels. In this
     /// case, you want to slow down writing to GPIO. Zero for this parameter means 'no slowdown'. The default
     /// 1 typically works fine, but often you have to even go further by setting it to 2. If you have a
@@ -55,10 +65,13 @@ pub struct RGBMatrixConfig {
     /// desirable. A Raspberry Pi3 or Pi4 might even need higher values for the panels to be happy.
     /// Default: automatic
     #[argh(option)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub slowdown: Option<u32>,
+
     /// interlaced scan mode. Default: false
     #[argh(option, default = "false")]
     pub interlaced: bool,
+
     /// the lower bits can be time dithered, i.e. their brightness contribution is achieved by only showing
     /// them some frames (this is possible, because the PWM is implemented as binary code modulation). This
     /// will allow higher refresh rate (or same refresh rate with increased --pwm_lsb_nanoseconds). The
@@ -67,28 +80,38 @@ pub struct RGBMatrixConfig {
     /// probably for Raspberry Pi 1 or Pi Zero. Default: 0 (no dithering)
     #[argh(option, default = "0")]
     pub dither_bits: usize,
+
     /// number of daisy-chained panels. Default: 1
     #[argh(option, default = "1")]
     pub chain_length: usize,
+
     /// how many chains to run in parallel. Default: 1
     #[argh(option, default = "1")]
     pub parallel: usize,
+
     /// typically left empty, but some panels need a particular initialization sequence. This can be e.g.
     /// "FM6126A" for that particular panel type.
     #[argh(option)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub panel_type: Option<PanelType>,
+
     /// the kind of multiplexing mapper.
     #[argh(option)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub multiplexing: Option<MultiplexMapperType>,
+
     /// the kind of pixel mapper.
     #[argh(option)]
     pub pixelmapper: Vec<NamedPixelMapperType>,
+
     /// the row address setter.
     #[argh(option, default = "RowAddressSetterType::Direct")]
     pub row_setter: RowAddressSetterType,
+
     /// the LED sequence, Default: "RGB"
     #[argh(option, default = "LedSequence::Rgb")]
     pub led_sequence: LedSequence,
+
     /// brightness in percent. Default: 100
     #[argh(option, default = "100")]
     pub led_brightness: u8,
@@ -98,12 +121,18 @@ impl RGBMatrixConfig {
     pub(crate) const fn double_rows(&self) -> usize {
         self.rows / SUB_PANELS
     }
+
+    pub fn from_json_file(path: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let contents = std::fs::read_to_string(path)?;
+        let config: RGBMatrixConfig = serde_json::from_str(&contents)?;
+        Ok(config)
+    }
 }
 
 impl Default for RGBMatrixConfig {
     fn default() -> Self {
         Self {
-            hardware_mapping: HardwareMapping::adafruit_hat_pwm(),
+            hardware_mapping: HardwareMapping::regular(),
             rows: 64,
             cols: 64,
             refresh_rate: 120,

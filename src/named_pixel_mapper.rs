@@ -1,4 +1,5 @@
-use std::{error::Error, str::FromStr};
+use serde::Deserialize;
+use std::{error::Error, fmt, str::FromStr};
 
 use crate::rgb_matrix::MatrixCreationError;
 
@@ -56,43 +57,124 @@ pub enum NamedPixelMapperType {
     ///    │            └─ Pi connector #2
     ///    └─> Pi connector #1
     ChainLink,
+
+    /// The "ZigZag" mapper represents a pixel mapping strategy where panels alternate direction
+    /// on each row, creating a snake-like wiring pattern. This is commonly used to minimize
+    /// cable length between rows.
+    ///
+    /// In this configuration:
+    /// - Even rows (0, 2, 4...) go left to right
+    /// - Odd rows (1, 3, 5...) go right to left
+    ///
+    /// Example: `--pixelmapper ZigZag`
+    ///
+    /// A typical panel configuration looks like:
+    ///   [>][>][>][>][>][>]
+    ///   [<][<][<][<][<][<]
+    ///   [>][>][>][>][>][>]
+    ///   [<][<][<][<][<][<] }— Pi connector
+    ZigZag,
+}
+
+// The error type for `NamedPixelMapperError`
+#[derive(Debug, Clone)]
+pub enum NamedPixelMapperError {
+    InvalidMirrorParam(String),
+    MissingMirrorParam,
+    InvalidRotationAngle(String),
+    MissingRotationAngle,
+    InvalidRotationMultiple(usize),
+    UnknownMapperType(String),
+    InvalidFormat(String),
+}
+
+impl fmt::Display for NamedPixelMapperError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidMirrorParam(param) => {
+                write!(
+                    f,
+                    "'{param}' is not valid. Mirror parameter should be either 'V' or 'H'"
+                )
+            }
+            Self::MissingMirrorParam => write!(f, "Mirror requires parameter H or V"),
+            Self::InvalidRotationAngle(angle) => {
+                write!(f, "'{angle}' is not a valid rotation angle")
+            }
+            Self::MissingRotationAngle => write!(f, "Rotation angle is missing"),
+            Self::InvalidRotationMultiple(angle) => {
+                write!(
+                    f,
+                    "'{angle}' is not valid. Rotation needs to be a multiple of 90 degrees"
+                )
+            }
+            Self::UnknownMapperType(mapper) => write!(f, "'{mapper}' is not a valid pixel mapping"),
+            Self::InvalidFormat(input) => {
+                write!(f, "'{input}' is not a valid pixel mapping format")
+            }
+        }
+    }
+}
+
+impl Error for NamedPixelMapperError {}
+
+impl NamedPixelMapperType {
+    /// Parse from string representation
+    pub fn parse(s: &str) -> Result<Self, NamedPixelMapperError> {
+        // Split by colon for parameterized mappers
+        let parts: Vec<&str> = s.splitn(2, ':').collect();
+
+        match parts[0] {
+            "Mirror" => {
+                let param = parts
+                    .get(1)
+                    .ok_or(NamedPixelMapperError::MissingMirrorParam)?;
+                match param.to_uppercase().as_str() {
+                    "H" | "h" => Ok(Self::Mirror(true)),
+                    "V" | "v" => Ok(Self::Mirror(false)),
+                    _ => Err(NamedPixelMapperError::InvalidMirrorParam(param.to_string())),
+                }
+            }
+            "Rotate" => {
+                let param = parts
+                    .get(1)
+                    .ok_or(NamedPixelMapperError::MissingRotationAngle)?;
+                let angle = param
+                    .parse::<usize>()
+                    .map_err(|_| NamedPixelMapperError::InvalidRotationAngle(param.to_string()))?;
+
+                if angle % 90 != 0 {
+                    return Err(NamedPixelMapperError::InvalidRotationMultiple(angle));
+                }
+
+                // Normalize angle to 0-359 range
+                Ok(Self::Rotate(angle % 360))
+            }
+            "U-mapper" | "UMapper" => Ok(Self::UMapper),
+            "ChainLink" => Ok(Self::ChainLink),
+            "ZigZag" => Ok(Self::ZigZag),
+            _ => Err(NamedPixelMapperError::UnknownMapperType(
+                parts[0].to_string(),
+            )),
+        }
+    }
+}
+
+impl<'a> Deserialize<'a> for NamedPixelMapperType {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'a>,
+    {
+        let s = String::deserialize(deserializer)?;
+        Self::parse(&s).map_err(serde::de::Error::custom)
+    }
 }
 
 impl FromStr for NamedPixelMapperType {
-    type Err = Box<dyn Error>;
+    type Err = NamedPixelMapperError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if let Some((command, param)) = s.split_once(':') {
-            match command {
-                "Mirror" => match param {
-                    "H" | "h" => Ok(Self::Mirror(true)),
-                    "V" | "v" => Ok(Self::Mirror(false)),
-                    other => Err(format!(
-                        "'{other}' is not valid. Mirror parameter should be either 'V' or 'H'"
-                    )
-                    .into()),
-                },
-                "Rotate" => {
-                    if let Ok(angle) = param.parse::<usize>() {
-                        if angle % 90 != 0 {
-                            return Err(format!(
-                                "'{angle}' is not valid. Rotation needs to be a multiple of 90 degrees"
-                            )
-                            .into());
-                        }
-                        return Ok(Self::Rotate((angle + 360) % 360));
-                    }
-                    Err("Rotation angle is missing or invalid".into())
-                }
-                other => Err(format!("'{other}' is not a valid Pixel mapping.").into()),
-            }
-        } else if s == "U-mapper" {
-            Ok(Self::UMapper)
-        } else if s == "ChainLink" {
-            Ok(Self::ChainLink)
-        } else {
-            Err(format!("'{s}' is not a valid Pixel mapping.").into())
-        }
+        Self::parse(s)
     }
 }
 
@@ -113,6 +195,7 @@ impl NamedPixelMapperType {
             NamedPixelMapperType::ChainLink => {
                 Ok(Box::new(ChainLinkMapper::new_with_parameters(parallel)?))
             }
+            NamedPixelMapperType::ZigZag => Ok(Box::new(ZigZagPixelMapper)),
         }
     }
 }
@@ -293,5 +376,33 @@ impl NamedPixelMapper for ChainLinkMapper {
             visible_x % matrix_width,
             (matrix_height / self.parallel) * (visible_x / matrix_width) + visible_y,
         ]
+    }
+}
+
+struct ZigZagPixelMapper;
+
+impl NamedPixelMapper for ZigZagPixelMapper {
+    fn get_size_mapping(
+        &self,
+        matrix_width: usize,
+        matrix_height: usize,
+    ) -> Result<[usize; 2], MatrixCreationError> {
+        Ok([matrix_width, matrix_height])
+    }
+
+    fn map_visible_to_matrix(
+        &self,
+        matrix_width: usize,
+        _matrix_height: usize,
+        visible_x: usize,
+        visible_y: usize,
+    ) -> [usize; 2] {
+        // Alternate direction on each row
+        let matrix_x = if visible_y % 2 == 0 {
+            visible_x
+        } else {
+            matrix_width - visible_x - 1
+        };
+        [matrix_x, visible_y]
     }
 }

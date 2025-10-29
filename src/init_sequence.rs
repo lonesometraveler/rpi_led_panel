@@ -1,6 +1,7 @@
 use crate::{RGBMatrixConfig, error::InvalidVariantError, gpio::Gpio, gpio_bits};
+use serde::Deserialize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumString, strum::VariantNames)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumString, strum::VariantNames, Deserialize)]
 #[strum(
     parse_err_fn = InvalidVariantError::new::<Self>,
     parse_err_ty = InvalidVariantError

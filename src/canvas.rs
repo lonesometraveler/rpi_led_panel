@@ -11,7 +11,7 @@ pub(crate) enum Channel {
 }
 
 #[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::EnumString, strum::VariantNames,
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::EnumString, strum::VariantNames, serde::Deserialize,
 )]
 #[strum(serialize_all = "UPPERCASE")]
 #[strum(
